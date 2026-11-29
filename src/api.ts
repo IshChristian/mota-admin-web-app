@@ -103,6 +103,7 @@ export type PromoRedemptionRecord = {
 export const adminApi = {
   stats: () => api.get("/admin/stats"),
   operationsInsights: () => api.get("/admin/operations-insights"),
+  runBackup: () => api.post("/admin/backups/run"),
   users: (params?: Record<string, unknown>) =>
     api.get("/admin/users", { params }),
   user: (id: string) => api.get(`/admin/users/${id}`),
