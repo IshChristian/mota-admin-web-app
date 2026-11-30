@@ -239,7 +239,7 @@ export const adminApi = {
     api.patch(`/admin/rides/${rideId}/payment`, { paymentStatus, reason }),
   // Promo codes (create, edit, switch off, delete/archive, monitor uses).
   moves: {
-    list: (params: { status?: string; q?: string; page?: number } = {}) => api.get("/admin/moves", { params }),
+    list: (params: { status?: string; q?: string; channel?: string; page?: number } = {}) => api.get("/admin/moves", { params }),
     get: (id: string) => api.get(`/admin/moves/${id}`),
     update: (id: string, data: Record<string, unknown>) => api.patch(`/admin/moves/${id}`, data),
     trucks: () => api.get("/admin/moves/trucks"),

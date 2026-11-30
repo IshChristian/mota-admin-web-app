@@ -6,7 +6,7 @@ import { ErrorBanner, PageHeader, RemoteTable, buttonClass, inputClass, secondar
 // MOTA HomeMove (house moving), partner-first: a customer books in the app, the team calls,
 // visits when asked, sends a price, and assigns a partner truck once the customer accepts.
 
-type Stop = { name: string; address?: string; latitude: number; longitude: number; placeType: string; floor: number; hasElevator: boolean; truckAccess: string; landmark?: string; contactName?: string; contactPhone?: string };
+type Stop = { name: string; address?: string; latitude: number | null; longitude: number | null; placeType: string; floor: number; hasElevator: boolean; truckAccess: string; landmark?: string; contactName?: string; contactPhone?: string };
 type Move = {
   _id: string; ref: string; status: string; createdAt: string; userId?: { firstName?: string; lastName?: string; phone?: string; email?: string } | null;
   from: Stop; to: Stop; homeSize: string; items: { key: string; qty: number }[]; truckKey: string | null; wantsVisit: boolean;
@@ -16,6 +16,7 @@ type Move = {
   partner?: { company?: string; driverName?: string; phone?: string; plate?: string };
   statusHistory: { status: string; at: string; note?: string; by?: { firstName?: string; lastName?: string } | null }[];
   source?: string; campaign?: string; staffNotes?: string; cancelReason?: string;
+  channel?: 'app' | 'web_quick'; guest?: { name?: string; email?: string }; onlineMeeting?: boolean;
 };
 type Truck = { _id: string; key: string; name: string; model: string; capacityTonnes: number; priceMin: number; priceMax: number; perKmOutside: number; imageUrl: string; photoCredit: string; active: boolean };
 
@@ -28,7 +29,11 @@ const rwf = (n?: number | null) => `${Math.round(n || 0).toLocaleString()} RWF`;
 const day = (iso?: string | null, time = false) => (iso ? new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}) }) : '—');
 const message = (e: any, fallback: string) => e?.response?.data?.message || fallback;
 const toLocalInput = (iso?: string | null) => { if (!iso) return ''; const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
-const mapLink = (s: Stop) => `https://www.google.com/maps/search/?api=1&query=${s.latitude},${s.longitude}`;
+const mapLink = (s: Stop) => (s.latitude == null || s.longitude == null ? null : `https://www.google.com/maps/search/?api=1&query=${s.latitude},${s.longitude}`);
+// Website requests have no account: the guest's typed name stands in for the account name.
+const customerName = (m: Move, fallback: string) => (m.userId ? `${m.userId.firstName || ''} ${m.userId.lastName || ''}` : m.guest?.name || fallback);
+const isWebsite = (m: Move) => m.channel === 'web_quick';
+const Tag = ({ children, tone }: { children: string; tone: string }) => <span className={`mr-1 inline-block rounded-full px-2 py-0.5 text-[11px] ${tone}`}>{children}</span>;
 
 export function MovingPage() {
   const { can } = useAuth();
@@ -36,6 +41,7 @@ export function MovingPage() {
   const [tab, setTab] = useState<'requests' | 'trucks'>('requests');
   const [status, setStatus] = useState('active');
   const [q, setQ] = useState('');
+  const [websiteOnly, setWebsiteOnly] = useState(false);
   const [rows, setRows] = useState<Move[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
@@ -45,11 +51,11 @@ export function MovingPage() {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const data = (await adminApi.moves.list({ status: status || undefined, q: q.trim() || undefined })).data.data;
+      const data = (await adminApi.moves.list({ status: status || undefined, q: q.trim() || undefined, channel: websiteOnly ? 'web_quick' : undefined })).data.data;
       setRows(data.items); setCounts(data.counts || {}); setError('');
     } catch (e) { setError(message(e, 'Could not load moving requests.')); }
     finally { setLoading(false); }
-  }, [status, q]);
+  }, [status, q, websiteOnly]);
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { const timer = setInterval(() => void refresh(), 60_000); return () => clearInterval(timer); }, [refresh]);
 
@@ -72,7 +78,8 @@ export function MovingPage() {
             <label className="text-sm">Status<select className={inputClass} value={status} onChange={(e) => setStatus(e.target.value)}>
               {FILTERS.map((s) => <option key={s} value={s}>{s === 'active' ? `Open (${activeCount})` : s ? `${STATUS_LABEL[s]} (${counts[s] || 0})` : 'All'}</option>)}
             </select></label>
-            <label className="text-sm">Search<input className={inputClass} value={q} onChange={(e) => setQ(e.target.value)} placeholder="HM-… , phone or place" /></label>
+            <label className="text-sm">Search<input className={inputClass} value={q} onChange={(e) => setQ(e.target.value)} placeholder="HM-… , name, phone or place" /></label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={websiteOnly} onChange={(e) => setWebsiteOnly(e.target.checked)} />Website requests</label>
             <button className={secondaryButtonClass} onClick={() => void refresh()}>Refresh</button>
           </div>
           {error ? <ErrorBanner message={error} retry={() => void refresh()} /> : null}
@@ -80,9 +87,9 @@ export function MovingPage() {
             {rows.map((m) => (
               <tr key={m._id} className="cursor-pointer border-t border-white/5 align-top hover:bg-white/5" onClick={() => void open(m._id)}>
                 <td className="p-3 font-mono text-lime">{m.ref}<span className="block text-xs text-slate-500">{day(m.createdAt, true)}</span></td>
-                <td className="p-3">{m.userId ? `${m.userId.firstName || ''} ${m.userId.lastName || ''}` : '—'}<span className="block text-xs text-slate-400">{m.contactPhone}</span></td>
-                <td className="p-3">{m.from.name} → {m.to.name}<span className="block text-xs text-slate-400">{m.estimate?.distanceKm} km</span></td>
-                <td className="p-3">{SIZE[m.homeSize] || m.homeSize}<span className="block text-xs text-slate-400">{m.wantsVisit ? 'Wants a home visit' : m.truckKey}</span></td>
+                <td className="p-3">{customerName(m, '—')}<span className="block text-xs text-slate-400">{m.contactPhone}</span>{isWebsite(m) ? <Tag tone="bg-amber-400/15 text-amber-300">Website, no account</Tag> : null}{m.onlineMeeting ? <Tag tone="bg-sky-400/15 text-sky-300">Online meeting</Tag> : null}</td>
+                <td className="p-3">{m.from.name} → {m.to.name}{m.estimate?.distanceKm != null ? <span className="block text-xs text-slate-400">{m.estimate.distanceKm} km</span> : null}</td>
+                <td className="p-3">{SIZE[m.homeSize] || m.homeSize}<span className="block text-xs text-slate-400">{m.wantsVisit ? 'Wants a home visit' : m.onlineMeeting ? 'Wants an online meeting' : m.truckKey || 'Suggest a truck'}</span></td>
                 <td className="p-3 text-xs">{m.wantsVisit && !['quoted', 'accepted', 'confirmed', 'in_progress', 'completed'].includes(m.status) ? `Visit ${day(m.visit?.scheduledAt || m.visit?.preferredDate)}` : day(m.moveDate)}</td>
                 <td className="p-3">{m.quote?.amount ? rwf(m.quote.amount) : <span className="text-xs text-slate-400">est. {rwf(m.estimate?.min)}–{rwf(m.estimate?.max)}</span>}</td>
                 <td className="p-3 text-xs">{m.source || 'app'}{m.campaign ? <span className="block text-slate-400">{m.campaign}</span> : null}</td>
@@ -102,9 +109,9 @@ function StopCard({ title, s }: { title: string; s: Stop }) {
   return (
     <div className="space-y-1 rounded-xl bg-white/5 p-3 text-sm">
       <span className="block text-xs uppercase text-slate-500">{title}</span>
-      <a className="font-semibold text-lime hover:underline" href={mapLink(s)} target="_blank" rel="noreferrer">{s.name} ↗</a>
+      {mapLink(s) ? <a className="font-semibold text-lime hover:underline" href={mapLink(s)!} target="_blank" rel="noreferrer">{s.name} ↗</a> : <p className="font-semibold">{s.name} <span className="text-xs font-normal text-slate-400">(typed by the customer, no map pin)</span></p>}
       {s.address ? <p className="text-slate-400">{s.address}</p> : null}
-      <p>{s.placeType} · {s.floor ? `floor ${s.floor}${s.hasElevator ? ' (lift)' : ' (stairs)'}` : 'ground floor'} · {ACCESS[s.truckAccess] || s.truckAccess}</p>
+      {s.latitude == null ? null : <p>{s.placeType} · {s.floor ? `floor ${s.floor}${s.hasElevator ? ' (lift)' : ' (stairs)'}` : 'ground floor'} · {ACCESS[s.truckAccess] || s.truckAccess}</p>}
       {s.landmark ? <p className="text-slate-300">“{s.landmark}”</p> : null}
       {s.contactName || s.contactPhone ? <p className="text-slate-400">On site: {[s.contactName, s.contactPhone].filter(Boolean).join(' · ')}</p> : null}
     </div>
@@ -141,11 +148,15 @@ function MoveDialog({ move: m, canUpdate, onClose, onSaved }: { move: Move; canU
           <button className={secondaryButtonClass} onClick={onClose}>Close</button>
         </div>
         <div className="flex flex-wrap gap-4 text-sm">
-          <span>{m.userId ? `${m.userId.firstName || ''} ${m.userId.lastName || ''}` : 'Customer'}</span>
+          <span>{customerName(m, 'Customer')}</span>
+          {isWebsite(m) ? <Tag tone="bg-amber-400/15 text-amber-300">Website, no account</Tag> : null}
+          {m.onlineMeeting ? <Tag tone="bg-sky-400/15 text-sky-300">Online meeting (they book on Calendly)</Tag> : null}
+          {m.guest?.email ? <a className="text-lime hover:underline" href={`mailto:${m.guest.email}`}>{m.guest.email}</a> : null}
           <a className="text-lime hover:underline" href={`tel:${m.contactPhone}`}>Call {m.contactPhone}</a>
           {m.userId?.phone && m.userId.phone !== m.contactPhone ? <span className="text-slate-400">Account phone {m.userId.phone}</span> : null}
           <span className="text-slate-400">From: {m.source || 'app'}{m.campaign ? ` · ${m.campaign}` : ''}</span>
         </div>
+        {isWebsite(m) ? <p className="rounded-xl bg-amber-400/10 p-3 text-sm text-amber-200">Sent from the website without an account, so the customer gets no app messages. Call them with each update, and mark the price accepted here when they say yes.</p> : null}
         <div className="grid gap-3 md:grid-cols-2"><StopCard title="Moving from" s={m.from} /><StopCard title="Moving to" s={m.to} /></div>
         <div className="grid gap-3 text-sm md:grid-cols-3">
           <div className="rounded-xl bg-white/5 p-3"><span className="block text-xs text-slate-500">Home</span>{SIZE[m.homeSize]}<span className="block text-slate-400">{m.items.map((i) => `${i.qty} ${i.key.replace('_', ' ')}`).join(', ') || 'No items listed'}</span></div>
