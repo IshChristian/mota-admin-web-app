@@ -299,3 +299,16 @@ export const notificationsApi = {
     api.get("/notifications/unread", { params: { limit: 1 }, signal }),
   markRead: (id: string) => api.patch(`/notifications/${id}/read`),
 };
+
+/** Admin → Email delivery: ready-made templates sent to one or many users. */
+export type EmailTemplate = { id: string; name: string; icon: string; audience: string; subject: string; heading: string; body: string; ctaLabel: string; ctaUrl: string };
+export type EmailDraft = { templateId: string; subject: string; heading: string; body: string; ctaLabel: string; ctaUrl: string };
+export type RecipientFilter = { search?: string; role?: string; status?: string; kyc?: string };
+export const emailApi = {
+  templates: () => api.get<{ data: EmailTemplate[] }>("/admin/email/templates"),
+  recipients: (params: RecipientFilter & { page?: number; limit?: number }) => api.get("/admin/email/recipients", { params }),
+  campaigns: () => api.get("/admin/email/campaigns"),
+  status: () => api.get("/admin/email/status"),
+  preview: (draft: EmailDraft) => api.post<{ data: { subject: string; html: string } }>("/admin/email/preview", draft),
+  send: (draft: EmailDraft & { userIds?: string[]; filter?: RecipientFilter; testEmail?: string }) => api.post("/admin/email/send", draft, { timeout: 120000 }),
+};

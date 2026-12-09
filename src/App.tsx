@@ -29,6 +29,7 @@ import { AdminInfoPage } from './pages/AdminInfoPage';
 import { AdminStatusPage } from './pages/AdminStatusPage';
 import { SafetyDisputesPage } from './pages/SafetyDisputesPage';
 import { NotificationsPage } from './pages/NotificationsPage';
+import { EmailDeliveryPage } from './pages/EmailDeliveryPage';
 import { WithdrawalsPage } from './pages/WithdrawalsPage';
 import { AccessRequestsPage } from './pages/AccessRequestsPage';
 import { FuelVouchersPage } from './pages/FuelVouchersPage';
@@ -90,6 +91,7 @@ export default function App() {
             <Route path="access-requests" element={<AccessRequestsPage />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="email-delivery" element={<EmailDeliveryPage />} />
             <Route path="support" element={<SupportPage />} />
             <Route path="safety-disputes" element={<SafetyDisputesPage />} />
             <Route path="operations-map" element={<OperationsMapPage />} />
