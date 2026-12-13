@@ -1,14 +1,59 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
-import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Download, Gift, Heart, Mail, PenLine, Search, Send, ShieldCheck, Smile, Sparkles, Star, Sun, UserRound, Users, Wrench, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Download, Gift, Heart, Mail, PenLine, Search, Send, ShieldCheck, Smile, Sparkles, Star, Sun, UserRound, Users, Wrench, X, RefreshCw } from 'lucide-react';
 import { emailApi, type EmailDraft, type EmailTemplate, type RecipientFilter } from '../api';
 import { ErrorBanner, PageHeader, buttonClass, inputClass, secondaryButtonClass } from '../components/RemoteTable';
 
 type Recipient = { _id: string; firstName?: string; lastName?: string; email: string; phone?: string; role: string; isActive?: boolean; kycLevel?: string };
+type EmailStatus = { ok: boolean; route: string | null; gmailHttps: boolean; advice: string; routes: { route: string; ok: boolean; error?: string }[] };
 type Campaign = { _id: string; subject: string; templateId: string; audience: string; total: number; sent: number; failed: number; status: string; createdAt: string; sentBy?: { firstName?: string; lastName?: string } };
 
 const ICONS: Record<string, typeof Star> = { star: Star, clock: Clock, download: Download, smile: Smile, shield: ShieldCheck, sparkles: Sparkles, gift: Gift, tool: Wrench, heart: Heart, user: UserRound, sun: Sun, edit: PenLine };
 const ROLE_LABEL: Record<string, string> = { client: 'Passenger', driver: 'Driver', agent: 'Agent' };
+const ROUTE_LABEL = (route: string) => (route === 'gmail https' ? 'Gmail over HTTPS' : route.startsWith('brevo') ? 'Brevo' : route.replace(/^smtp /, 'SMTP '));
+
+/** Whether the server can send email right now, and what to do if it can't. */
+function EmailConnection() {
+  const [status, setStatus] = useState<EmailStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [failed, setFailed] = useState('');
+  const check = useCallback(async () => {
+    setChecking(true); setFailed('');
+    try {
+      const data = (await emailApi.status()).data.data;
+      // Older servers answer with only the list of routes.
+      setStatus(Array.isArray(data) ? { ok: data.some((r: { ok: boolean }) => r.ok), route: data.find((r: { ok: boolean }) => r.ok)?.route || null, gmailHttps: data.some((r: { route: string }) => r.route === 'gmail https'), advice: '', routes: data } : data);
+    } catch (err) { setFailed(message(err, 'Could not check the email connection.')); }
+    finally { setChecking(false); }
+  }, []);
+  useEffect(() => { void check(); }, [check]);
+
+  const good = status?.ok;
+  return <div className={`mb-6 rounded-2xl border p-4 ${!status && !failed ? 'border-white/10 bg-panel' : good ? 'border-lime/40 bg-lime/5' : 'border-red-400/40 bg-red-500/5'}`}>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-2 text-sm">
+        {status && good ? <CheckCircle2 size={18} className="text-lime" /> : status || failed ? <AlertTriangle size={18} className="text-red-400" /> : <Mail size={18} className="text-slate-400" />}
+        <b>Connection</b>
+        <span className="text-slate-400">{checking ? 'Checking…' : failed ? failed : !status ? '' : good ? `Email can be sent (${ROUTE_LABEL(status.route || '')}).` : 'This server cannot send email right now.'}</span>
+      </div>
+      <button className={secondaryButtonClass} onClick={() => void check()} disabled={checking}><RefreshCw size={14} className={checking ? 'animate-spin' : ''} /> Check again</button>
+    </div>
+    {status && !good ? <div className="mt-3 grid gap-3 text-sm">
+      {status.advice ? <p className="text-slate-200">{status.advice}</p> : null}
+      <ul className="grid gap-1 text-xs text-slate-400">
+        {status.routes.map((r) => <li key={r.route}>{r.ok ? '✓' : '✗'} {ROUTE_LABEL(r.route)}{r.error ? ` — ${r.error}` : ''}</li>)}
+      </ul>
+      {!status.gmailHttps ? <ol className="list-decimal space-y-1 pl-5 text-xs text-slate-400">
+        <li>In Google Cloud Console, signed in as the Gmail that sends: create a project and enable the Gmail API.</li>
+        <li>OAuth consent screen: External, add that Gmail as a test user, then press "Publish app".</li>
+        <li>Credentials → Create OAuth client ID → Desktop app. Copy the ID and secret.</li>
+        <li>On a laptop, in the backend folder: <code className="text-lime">GMAIL_CLIENT_ID=… GMAIL_CLIENT_SECRET=… node scripts/gmailAuth.js</code>, open the link and allow "Send email".</li>
+        <li>Put GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN and GMAIL_SENDER on Render → Environment, then restart. Press "Check again".</li>
+      </ol> : null}
+    </div> : null}
+  </div>;
+}
+
 const message = (err: unknown, fallback: string) => (axios.isAxiosError(err) ? String(err.response?.data?.message || fallback) : fallback);
 const name = (r: { firstName?: string; lastName?: string }) => [r.firstName, r.lastName].filter(Boolean).join(' ') || '—';
 const selectClass = 'rounded-xl border border-white/10 bg-panel px-3 py-2.5 text-sm outline-none focus:border-lime';
@@ -104,6 +149,7 @@ export function EmailDeliveryPage() {
   return <section>
     <PageHeader title="Email delivery" description="Pick a ready-made email, adjust the words, choose one person or many, and send. {{firstName}} becomes each person's name." />
     {error ? <ErrorBanner message={error} retry={() => { void loadTemplates(); setFilter((f) => ({ ...f })); }} /> : null}
+    <EmailConnection />
 
     {/* 1. Templates */}
     <div className="mb-6">
